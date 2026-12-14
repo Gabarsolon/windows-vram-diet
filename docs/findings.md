@@ -1,0 +1,50 @@
+# Findings: how DWM picks the GPU for a monitor
+
+Static analysis of `dwmcore.dll` and `uDWM.dll` with public symbols, from one
+Windows 11 machine (build 26200). Nothing below was tested at run time.
+
+## Path from monitor to GPU
+
+1. `uDWM.dll` enumerates outputs per DXGI adapter
+   (`CDWMDXGIAdapter::EnumerateDWMOutputs`), so each display object carries the
+   LUID of the adapter that owns the output.
+2. `CDesktopManager::CreateMonitorRenderTargets` sends that LUID and the output
+   number when it creates the monitor's render target.
+3. `dwmcore.dll`, `CLegacyRenderTarget::ProcessCreate`, stores the LUID at
+   offset `0x8158` and the output number at `0x8150`.
+4. `CLegacyRenderTarget::EnsureSwapChain` calls
+   `CDeviceManager::GetDevice(luid)` and then
+   `CD3DDevice::CreateLegacySwapChain(output, ...)` on that device.
+
+So the device that composes and the adapter that scans out are the same by
+construction. There is no separate "render adapter" setting to override.
+
+## Other points
+
+- `CDeviceManager::CreateNewDevice` creates one D3D device per adapter LUID.
+- `CDisplayManager::GetPrimaryAdapter` is adapter 0 from DXGI; it feeds the
+  default device.
+- `CSecondaryCrossAdapterDirectBitmap` / `IndirectBitmap` exist. They are created
+  by `CD3DDevice::CreateSecondaryD2DBitmap` to bring a bitmap owned by another
+  adapter into the composing device. They do not present to another adapter.
+
+## Verdict
+
+- **Swapping the LUID is not enough (expected, untested).** It would pair an AMD
+  device with an output owned by NVIDIA, which DXGI is unlikely to accept for a
+  swap chain.
+- **What would be needed:** compose into an off-screen target on the integrated
+  GPU, then copy every frame into a swap chain on the discrete GPU. That means a
+  second presentation path inside `dwm.exe`, and `dwm.exe` still holds a device
+  and scan-out buffers on the discrete GPU.
+- **Gain:** under 326 MB, the resident VRAM `dwm.exe` held on the test machine
+  at one moment. Task Manager's "dedicated" figure (2,624 MB) is mostly not
+  resident.
+- **Recommendation: no-go.** Wiring the monitor to a port driven by the
+  integrated GPU gets the same result without code.
+
+## Open questions
+
+- Does `CreateLegacySwapChain` fail for a cross-adapter output, or does Windows
+  redirect it?
+- The DirectDisplay path (`CDDisplayManager`) was not studied.
