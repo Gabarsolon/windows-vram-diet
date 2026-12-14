@@ -48,3 +48,25 @@ construction. There is no separate "render adapter" setting to override.
 - Does `CreateLegacySwapChain` fail for a cross-adapter output, or does Windows
   redirect it?
 - The DirectDisplay path (`CDDisplayManager`) was not studied.
+
+## Run-time test: virtual display on the iGPU, mirrored to the monitor
+
+A route that does not touch `dwm.exe`: make a virtual monitor rendered by the
+integrated GPU (Virtual Display Driver 11.30.4.434, `<gpu><friendlyname>`) the
+primary display, move the windows there, and let `mirror/mirror.cpp` copy each
+frame into a fullscreen swap chain on the discrete GPU.
+
+Resident VRAM on the RTX 5060, one run, mostly static desktop, MB:
+
+| State | dwm | mirror | whole GPU |
+| --- | --- | --- | --- |
+| Original setup | 356 | - | 1,057 |
+| Virtual primary, mirror off | 425 | - | 1,051 |
+| Virtual primary, mirror on | 485 | 41 | 1,092 |
+
+**No saving.** `dwm.exe` keeps its memory on the discrete GPU while that GPU has a
+monitor, and the mirror adds its own. `dwm` moved between 356 and 567 MB over the
+session without any mirror, so single differences below about 100 MB are noise.
+
+Not tested: a restart of `dwm.exe` with the virtual monitor already primary, and
+whether the mirror window got independent flip.
