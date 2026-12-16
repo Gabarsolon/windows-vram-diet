@@ -189,7 +189,7 @@ noise. Turn them off if you like the snappier feel; do not expect VRAM from them
 |---|---|---|
 | Transparency effects | Settings > Personalization > Colors | off |
 | Animation effects | Settings > Accessibility > Visual effects | off |
-| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows, window contents while dragging | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | on (-7 MB when off) |
+| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows, window contents while dragging | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick **Smooth edges of screen fonts** and **Animate controls and elements inside windows** back on (Chrome's smooth wheel scrolling depends on the second) | on (-7 MB when off) |
 | Saved taskbar thumbnail previews | same dialog | off |
 
 Multiplane overlays (MPO) were also off on the test laptop (`OverlayTestMode=5` under
