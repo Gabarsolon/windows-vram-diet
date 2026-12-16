@@ -1,12 +1,143 @@
-# dwm-igpu
+# windows-vram-diet
 
-Research: can Windows' Desktop Window Manager compose on the integrated GPU for a
-monitor that is wired to the discrete GPU, to save VRAM?
+A guide and a few tools for laptops with two GPUs (an integrated one plus a dedicated card,
+for example a Ryzen iGPU plus an RTX laptop GPU): keep everyday apps off the dedicated card,
+so games get its VRAM.
 
-**Status: research. Nothing here touches `dwm.exe`; `mirror/` and `probe/` are test tools.**
-Results are in [docs/findings.md](docs/findings.md).
+| Step | What | Effort |
+|---|---|---|
+| 1 | [See what uses VRAM](#1-see-what-uses-vram) | one script |
+| 2 | [Move desktop apps to the integrated GPU](#2-move-desktop-apps-to-the-integrated-gpu) | Windows setting |
+| 3 | [Windows Terminal: software rendering](#3-windows-terminal-software-rendering) | one setting |
+| 4 | [Chrome: smaller GPU memory budget](#4-chrome-smaller-gpu-memory-budget) | one script |
+| 5 | [Chrome GPU Auto: iGPU normally, RTX only while a video plays](#5-chrome-gpu-auto) | extension |
+| - | [What does not work: DWM on the iGPU](#what-does-not-work-dwm-on-the-integrated-gpu) | research |
 
-## Running the study
+Everything here is per user (HKCU, your own shortcuts): no admin rights, no system files touched.
+
+## 1. See what uses VRAM
+
+[`tools/Show-Vram.ps1`](tools/Show-Vram.ps1) lists every process using video memory, per GPU,
+sorted, with bars. It reads the same counters Task Manager uses.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\Show-Vram.ps1            # one snapshot
+powershell -ExecutionPolicy Bypass -File tools\Show-Vram.ps1 -Watch     # refresh every 2 s
+# options: -Gpu NVIDIA  -Top 15  -Interval 1  -MinMB 5  -Shared
+```
+
+```
+NVIDIA GeForce RTX 5060 Laptop GPU   810 MB of 7.71 GB used (10%)
+  █████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+  Process                          PID  Dedicated                               Shared
+  dwm                            34212     702 MB  ██░░░░░░░░░░░░░░░░░░░░░░      58 MB
+  chrome                         38492     148 MB  ░░░░░░░░░░░░░░░░░░░░░░░░       2 MB
+  msedgewebview2                  5508      29 MB  ░░░░░░░░░░░░░░░░░░░░░░░░       0 MB
+```
+
+*Dedicated* is memory on the card. *Shared* is system RAM the GPU maps; it does not take VRAM.
+
+## 2. Move desktop apps to the integrated GPU
+
+Windows lets you pick the GPU for each program. A program on the integrated GPU keeps its
+memory there, even when the monitor is wired to the dedicated card (Windows copies the
+finished picture across).
+
+**Settings > System > Display > Graphics > Add desktop app**, pick the `.exe`, then
+**Options > Power saving**. Or the same thing from PowerShell:
+
+```powershell
+$key = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+New-Item $key -Force -ErrorAction SilentlyContinue | Out-Null
+Set-ItemProperty $key -Name 'C:\Windows\explorer.exe' -Value 'GpuPreference=1;'   # 1 = iGPU, 2 = dGPU
+```
+
+Good candidates:
+
+- **`C:\Windows\explorer.exe`** (taskbar, Start, File Explorer windows). Restart it to apply:
+  `Stop-Process -Name explorer` (Windows starts it again by itself). On the test laptop its
+  88 MB then sat on the iGPU.
+- Vendor tools that draw a window or overlay: Armoury Crate (`asus_framework.exe`,
+  `ArmouryCrateKeyControl.exe`), `NVDisplay.Container.exe`, remote-desktop hosts such as Parsec.
+- Anything else from step 1 that is not a game or a video player.
+
+Do not move games, video players that use RTX Video, or anything that needs CUDA / NVENC.
+`dwm.exe` itself cannot be moved: it draws on the GPU the monitor is wired to (see the
+research section).
+
+## 3. Windows Terminal: software rendering
+
+Terminal draws its text with the GPU by default. **Settings > Rendering > Use software
+rendering** (or `"rendering.software": true` in `settings.json`) makes it draw on the CPU.
+The window still goes through DWM like every window, so a little VRAM stays.
+
+## 4. Chrome: smaller GPU memory budget
+
+[`chrome/Set-ChromeFlags.ps1`](chrome/Set-ChromeFlags.ps1) puts these flags on every way
+Chrome starts: all `chrome.exe` shortcuts (Start menu, desktop, taskbar pins, profile pins)
+and the link handler other apps use (`ChromeHTML`, per-user copy).
+
+| Flag | Effect |
+|---|---|
+| `--force-gpu-mem-available-mb=256` | tile memory budget per tab (default about 512 MB) |
+| `--force-gpu-mem-discardable-limit-mb=64` | Skia's discardable cache in the GPU process |
+| `--disable-gpu-process-crash-limit` | needed by Chrome GPU Auto (step 5) |
+
+```powershell
+powershell -ExecutionPolicy Bypass -File chrome\Set-ChromeFlags.ps1           # add
+powershell -ExecutionPolicy Bypass -File chrome\Set-ChromeFlags.ps1 -Status   # what each launcher has + the running Chrome
+powershell -ExecutionPolicy Bypass -File chrome\Set-ChromeFlags.ps1 -Remove   # take them off
+```
+
+Flags only count for the first `chrome.exe` that starts: close Chrome fully (also from the
+tray if it keeps running in the background) and start it again. A Chrome update can rewrite the
+machine-wide shortcuts; run the script again after one. The saving depends on the pages: it
+only bites on heavy tabs.
+
+## 5. Chrome GPU Auto
+
+RTX Video Super Resolution and RTX Video HDR only work while Chrome runs on the NVIDIA GPU,
+and Chrome runs on one GPU at a time. Chrome GPU Auto keeps Chrome on the integrated GPU
+and moves it to the RTX GPU only while a video plays:
+
+- A real video starts (has sound, at least 360p, drawn at least 320 px wide; muted previews
+  do not count): Chrome moves to the RTX GPU at once.
+- The video is closed, its tab closed or the page left: back to the integrated GPU after 15 s.
+  Only paused: after 2 minutes.
+- Each move is about a 1 s black flash and a short video stutter. Tabs stay open.
+- Toolbar badge: `RTX` = on the RTX GPU, empty = integrated GPU, `off` = paused. Click the icon
+  to pause or resume. At most 6 moves in 10 minutes.
+
+How: the extension reports videos to a small native helper
+([`host.cpp`](chrome/auto/host/host.cpp)). The helper sets Windows' GPU preference for
+`chrome.exe` and ends only Chrome's GPU process; Chrome starts a new one on the chosen GPU.
+Log: `%TEMP%\chrome-gpu-auto.log`.
+
+**Install** (Google Chrome in its default folder, Windows 10/11, two GPUs):
+
+1. Download `chrome-gpu-auto-vX.Y.Z.zip` from [Releases](../../releases) and unzip it
+   somewhere it can stay (the helper is registered from that folder).
+2. Run `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder. It registers
+   the helper for Chrome and adds `--disable-gpu-process-crash-limit` to Chrome's shortcuts
+   (each move counts as a GPU crash; after 3 Chrome would fall back to software drawing).
+3. `chrome://extensions` > **Developer mode** > **Load unpacked** > the `extension` folder.
+4. Close Chrome fully and start it again from its shortcut.
+
+Uninstall: `install.ps1 -Uninstall`, then remove the extension.
+
+From a source checkout, `chrome\auto\install.ps1` builds the helper with Visual Studio (C++).
+[`chrome/Switch-ChromeGpu.ps1`](chrome/Switch-ChromeGpu.ps1) `igpu|dgpu|status [-Apply]` switches by hand.
+
+## What does not work: DWM on the integrated GPU
+
+`dwm.exe` was the biggest VRAM user on the test laptop (700-800 MB). The research here asked
+whether it could compose on the integrated GPU for a monitor wired to the dedicated card.
+Answer: no. It draws on the adapter the monitor is wired to; a mirror to a virtual iGPU
+display saved nothing; system-memory render targets work only in a process you control;
+code injection is blocked by dwm.exe's Microsoft-signed-only policy.
+Details: [docs/findings.md](docs/findings.md). `inject/`, `mirror/` and `probe/` are the test tools.
+
+### Running the study
 
 Needs Ghidra and `pyghidra`. Set `GHIDRA_INSTALL_DIR` if Ghidra is not in
 `C:\ghidra_12.1.3_PUBLIC`.
@@ -20,3 +151,7 @@ python scripts/study.py CreateLegacySwapChain  # decompile by name into work/dec
 ```
 
 `work/` is ignored by git: it holds Microsoft binaries and output derived from them.
+
+## License
+
+MIT

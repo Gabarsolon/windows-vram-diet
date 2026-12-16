@@ -1,3 +1,6 @@
 # Microsoft binaries, symbols, Ghidra projects and decompiled output
 work/
 __pycache__/
+
+# native host build output
+chrome/auto/host/out/
