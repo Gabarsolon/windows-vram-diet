@@ -1,13 +1,11 @@
 <#
     Switch Chrome between the integrated GPU and the RTX 5060.
 
-    Chrome's browser process picks its GPU adapter at startup and hands it to the
-    GPU child process, so the only way to actually move Chrome's rendering is to
-    restart the browser. Restarting just the GPU child does NOT move it (tested:
-    it respawns on the same adapter) and counts as a GPU crash. So this script
-    sets the per-app preference and, with -Apply, restarts Chrome. Chrome's
-    session restore reopens the tabs; unsaved in-page state (scroll, forms, video
-    position) is lost.
+    Sets the per-app GPU preference for chrome.exe and, with -Apply, restarts
+    Chrome so it takes effect. Chrome's session restore reopens the tabs; unsaved
+    in-page state (scroll, forms, video position) is lost.
+    Ending only Chrome's GPU process also moves it (Chrome starts a new one on the
+    preferred GPU); Chrome GPU Auto (auto\) does that without a restart.
 
     Usage:
         .\Switch-ChromeGpu.ps1 igpu          # set preference to AMD Radeon 610M
