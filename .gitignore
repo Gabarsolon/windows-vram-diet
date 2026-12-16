@@ -4,3 +4,4 @@ __pycache__/
 
 # native host build output
 chrome/auto/host/out/
+probe/out/

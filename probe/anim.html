@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>dwm growth test</title>
+<style>
+  body { margin: 0; background: #202830; color: #ddd; font: 16px sans-serif; overflow: hidden; }
+  .box { position: absolute; width: 180px; height: 120px; background: #3a7; animation: m 2s linear infinite alternate; }
+  @keyframes m { from { transform: translate(0, 0) rotate(0); } to { transform: translate(900px, 500px) rotate(180deg); } }
+</style></head>
+<body>
+<canvas id="c" width="1400" height="800"></canvas>
+<div class="box"></div><div class="box" style="animation-delay:-1s;background:#a73"></div>
+<script>
+  // continuous redraw, like a busy page
+  const c = document.getElementById('c'), g = c.getContext('2d'); let t = 0;
+  (function f() { t++; g.fillStyle = `hsl(${t % 360},60%,40%)`; g.fillRect(0, 0, 1400, 800);
+    g.fillStyle = '#fff'; g.font = '48px sans-serif'; g.fillText('frame ' + t, 40 + (t * 3) % 1000, 400); requestAnimationFrame(f); })();
+</script>
+</body></html>

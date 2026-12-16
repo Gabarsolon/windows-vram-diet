@@ -54,11 +54,14 @@ GPUs. `README.md` is the user guide and the map of the folders; read it first.
   counters (`tools/Show-Vram.ps1`). On WDDM, `nvidia-smi` lists no per-process memory.
 - **Snapshots:** Chrome's usage swings with what is on screen, so compare peaks over a
   `-Watch` session rather than single snapshots.
-- **dwm.exe:** its number only grows between restarts (every HDR or mode change adds some),
-  so compare dwm before and after a change only within the same dwm run, and know that
-  `tools/Reset-Dwm.ps1` resets it. For what is inside, `wpr -start GPU` / `wpr -stop` and
-  decode DxgKrnl event 35 (allocation rundown: `allocSize`, `Width`, `Height`, D3DDDI
-  `Format`, `hProcessId` = PID). On NVIDIA, VRAM is the memory segment whose group is 0.
+- **Real vs counted:** the real figure is the adapter total (`GPU Adapter Memory`, Show-Vram's
+  first line, `nvidia-smi`). Per-process counters double-count shared surfaces, and dwm's
+  keeps charging for destroyed swap chains (+135 MB per HDR switch, +7 MB real). Judge every
+  dwm change on the adapter total; `probe/dwm-growth.ps1` is the loop (triggers: hdr,
+  pressure, windows, flip, resize, explorer, chrome, none).
+- **Inside dwm:** `probe/dwm-allocs.ps1` (admin, `wpr -start GPU`, DxgKrnl event 35 =
+  allocation with creator PID, 38 = a process's reference to one) and
+  `probe/dwm-allocs-diff.py a.json b.json`. On NVIDIA, VRAM is the segment whose group is 0.
 - **In docs:** use `-Ascii` output. GitHub's code font overlaps the block-character bars.
 
 ## Building C++

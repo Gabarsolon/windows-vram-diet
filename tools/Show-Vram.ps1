@@ -5,6 +5,9 @@
   Reads the Windows "GPU Process Memory" and "GPU Adapter Memory" performance counters
   (the same numbers Task Manager shows) and names each GPU through DXGI.
   Dedicated = VRAM on the card. Shared = system RAM the GPU maps.
+  The GPU's line (from "GPU Adapter Memory") is the real total. Per-process numbers can add up
+  to more: they also count surfaces shared from other apps, and dwm.exe's number keeps growing
+  with charges for swap chains it already destroyed (each HDR or display-mode change).
 .EXAMPLE
   .\Show-Vram.ps1                 # one snapshot
   .\Show-Vram.ps1 -Watch          # refresh every 2 s until Ctrl+C
@@ -153,6 +156,11 @@ function Show-Once {
         $other = $used - $sumDed
         if ($other -gt 1MB) {
             Write-Host (C '90' ('  {0,-28} {1,7}  {2}' -f 'not owned by a process', '', (Fmt $other)))
+        } elseif ($sumDed - $used -gt 32MB) {
+            # Per-process counters also charge surfaces shared from other apps (dwm shows every
+            # window it composes) and keep charging dwm for swap chains it already destroyed.
+            Write-Host (C '93' ("  processes add up to {0} more than the GPU holds: per-process numbers count shared surfaces," -f (Fmt ($sumDed - $used)).Trim()))
+            Write-Host (C '93' '  dwm most of all. The first line is the real total.')
         }
     }
 }

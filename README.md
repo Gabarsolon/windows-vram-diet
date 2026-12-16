@@ -40,6 +40,8 @@ In a terminal the bars are coloured block characters; `-Ascii` draws them with `
 (as above) for fonts that lack those characters.
 
 *Dedicated* is memory on the card. *Shared* is system RAM the GPU maps; it does not take VRAM.
+The GPU's first line is the real total; the per-process rows can add up to more, because they
+also count surfaces shared between apps (dwm.exe most of all, see step 6).
 
 ## 2. Move desktop apps to the integrated GPU
 
@@ -135,33 +137,39 @@ From a source checkout, `chrome\auto\install.ps1` builds the helper with Visual 
 ## 6. Keep dwm.exe small
 
 `dwm.exe` (Desktop Window Manager) draws the desktop on the GPU the monitor is wired to, and
-it is usually the biggest VRAM user once the apps above are moved. Measured on the test
-laptop (one 2560x1440 HDR monitor on an RTX 5060 Laptop GPU, driver 621.47):
+it is usually the biggest VRAM user once the apps above are moved.
 
-| Test | dwm on the RTX GPU |
-|---|---|
-| After about an hour of use | 662-819 MB |
-| **Right after a dwm restart** | **333 MB** |
-| All windows minimized | no change |
-| HDR switched off | no change at once |
-| HDR off and on again | **+143 MB** that stays |
-| Windows Terminal on GPU rendering instead of software | +183 MB in dwm, +275 MB in Terminal |
+### Task Manager's dwm number overstates it
 
-A trace of dwm's allocations (Windows' built-in `wpr -start GPU`) showed what the fresh
-part is: the screen itself (3 full-screen FP16 buffers in HDR, 90 MB), one surface per
-visible window, small buffer pools, and window-sized leftovers of windows that were
-already closed.
+dwm's "Dedicated GPU memory" in Task Manager (and its per-process counter) climbs all the
+time, but most of that is bookkeeping, not memory taken from games. The counter also charges
+dwm for surfaces shared from other apps (every window it composes), and it keeps charging
+dwm for swap chains dwm has already destroyed. The GPU's own total ("GPU Adapter Memory",
+the first line of `tools/Show-Vram.ps1`, or `nvidia-smi`) is the real figure.
 
-### Restart it now and then: `tools/Reset-Dwm.ps1`
+Measured on the test laptop (one 2560x1440 HDR monitor on an RTX 5060 Laptop GPU, driver
+621.47), with `probe/dwm-growth.ps1`:
 
-dwm keeps memory after every display-mode change (HDR on/off, resolution, plugging monitors)
-and after the driver evicts its surfaces when a game fills VRAM. Only a restart gives it back.
-Several users report the same growth on recent NVIDIA drivers
-([NVIDIA forum](https://forums.developer.nvidia.com/t/rtx-5090-617-14-dwm-exe-leaks-dedicated-vram-on-every-vidmm-eviction-recurring-0x10e-0x2d-dxgmms2-bugcheck/386267));
-there is no fix yet.
+| Trigger | dwm counter | Real VRAM used (`nvidia-smi`) |
+|---|---|---|
+| HDR off and on, twice | **+285 MB** | +14 MiB |
+| dwm restart after about 40 minutes of tests | 1305 -> 318 MB | **535 -> 401 MiB (-134)** |
+| Open/close 20 windows, resize 30 times, flip-model and cross-GPU windows | no change | - |
+| Filling VRAM so the driver evicts dwm | no growth (-45 MB) | - |
+| Chrome on the iGPU or the dGPU, animated page, 2 x 30 s | +21 MB while open, 0 after | - |
+
+A trace of dwm's own allocations (`probe/dwm-allocs.ps1`, Windows' built-in
+`wpr -start GPU`) confirms it: across an HDR switch dwm frees its 3 full-screen FP16 buffers
+(90 MB) and creates 3 new ones, and its allocation list stays the same size, while the
+counter rises by about 135 MB.
+
+So: a dwm restart does give back real memory (about 130 MB here), far less than Task
+Manager suggests. Worth it before a game that needs every MB; otherwise ignore the number.
+
+### Restart it: `tools/Reset-Dwm.ps1`
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\Reset-Dwm.ps1   # asks for admin, prints before -> after
+powershell -ExecutionPolicy Bypass -File tools\Reset-Dwm.ps1   # asks for admin, prints real + counter, before -> after
 ```
 
 Windows starts dwm again by itself: the screen is black for 1-2 s and every app stays open.
@@ -169,22 +177,19 @@ Run it before starting a game, not while one is running. Signing out and in does
 
 ### Settings
 
-- **Windows Terminal: keep software rendering on** (step 3). On GPU rendering both Terminal
-  and dwm grow.
-- **Switch HDR on once and leave it**, rather than toggling it often; restart dwm after
-  toggling.
-- **Wallpaper: an SDR picture or a solid colour.** An HDR wallpaper (`.jxr`) is kept as a
-  full-screen FP16 texture.
+- **Windows Terminal: keep software rendering on** (step 3). With GPU rendering Terminal
+  holds about 275 MB of its own.
+- **Wallpaper: an SDR picture or a solid colour.** An HDR wallpaper (`.jxr`) is most likely kept as
+  a full-screen FP16 texture (the trace shows one 2592x1440 FP16 surface, 29 MB); not measured on its own.
 
-Visual effects barely matter for VRAM. On the test laptop, switching the "still on" row
-below off took a fresh dwm from 320 MB to 313 MB, which is close to measurement noise. Turn
-them off if you like the snappier feel; do not expect VRAM from them:
-
+Visual effects barely matter for VRAM. On the test laptop, switching the "Adjust for best
+performance" row off took a fresh dwm's counter from 320 MB to 313 MB, close to measurement
+noise. Turn them off if you like the snappier feel; do not expect VRAM from them:
 | Effect | Where | Test laptop |
 |---|---|---|
 | Transparency effects | Settings > Personalization > Colors | off |
 | Animation effects | Settings > Accessibility > Visual effects | off |
-| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows, window contents while dragging | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | was on; off now: -7 MB |
+| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows, window contents while dragging | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | on (-7 MB when off) |
 | Saved taskbar thumbnail previews | same dialog | off |
 
 Multiplane overlays (MPO) were also off on the test laptop (`OverlayTestMode=5` under
@@ -193,7 +198,7 @@ leave it as it is.
 
 ## What does not work: DWM on the integrated GPU
 
-`dwm.exe` was the biggest VRAM user on the test laptop (333 MB fresh, 700-800 MB after a while). The research here asked
+`dwm.exe` was the biggest VRAM user on the test laptop (about 320 MB fresh by its own counter). The research here asked
 whether it could compose on the integrated GPU for a monitor wired to the dedicated card.
 Answer: no. It draws on the adapter the monitor is wired to; a mirror to a virtual iGPU
 display saved nothing; system-memory render targets work only in a process you control;
