@@ -160,3 +160,40 @@ core OS process, which is an operating-system-protection bypass and was not buil
 The audit's positive result still holds for any process the user controls: a
 custom compositor or a game's own renderer can place D3D11 render targets in
 system memory via D3D11On12 (about 17x the copy cost of VRAM).
+
+## Why dwm.exe "grows" over time (2026-12-16)
+
+Setup: one 2560x1440 HDR monitor on the RTX 5060 Laptop GPU, driver 621.47. Loop:
+`probe/dwm-growth.ps1 -Trigger <name>` (measures dwm before / trigger / 15 s settle / after,
+RED above +20 MB). Allocation snapshots: `probe/dwm-allocs.ps1` (wpr GPU trace, DxgKrnl
+event 35 = allocation with creator PID, 38 = a process's reference) and
+`probe/dwm-allocs-diff.py`.
+
+**Most of the growth is in the per-process counter, not in VRAM.** `GPU Process Memory\Dedicated
+Usage` for dwm.exe (Task Manager's number) and the real figures (`GPU Adapter Memory\Dedicated
+Usage`, `nvidia-smi`) part ways:
+
+| Trigger | dwm counter | Adapter total / nvidia-smi |
+|---|---|---|
+| HDR off + on, x2 | +285 MB | +14 MB / +14 MiB |
+| dwm restart (after ~40 min of tests) | 1305 -> 318 MB | 544 -> 410 MB / 535 -> 401 MiB |
+
+- Across one HDR switch dwm's own allocation list does not grow: it frees its 3 full-screen
+  FP16 swap-chain buffers (90 MB) and creates 3 new ones (892 allocations, 347 MB before and
+  after), yet the counter rises ~135 MB. The counter keeps charging dwm for destroyed swap
+  chains.
+- The counter also charges dwm for allocations it opened from other processes (event 38
+  references: ~360 MB, mostly Windows Terminal's software-rendered frames). At one point dwm's
+  counter (884 MB) exceeded the whole adapter's usage (529 MB).
+- A D3D12 app's `QueryVideoMemoryInfo` budget stayed at 7131 MB throughout: not a usage signal.
+
+**No growth** (counter and real): 20 plain windows opened/closed, 30 resizes, 20 flip-model
+windows (dGPU and iGPU), explorer restart, Chrome (throwaway profile, animated page) on either
+GPU (+21 MB while open, 0 after), and filling VRAM past the budget so the driver evicts dwm
+(-45 MB). The NVIDIA forum's "leak on every eviction" did not reproduce here.
+
+**Real build-up** was 134 MiB over ~40 minutes of tests, about 7 MB per HDR switch; what makes
+the rest of it during normal use is not isolated. A restart (`tools/Reset-Dwm.ps1`) returns it.
+
+Open: a long-run logger of the adapter total next to what is on screen, to find the real
+build-up's triggers in everyday use.
