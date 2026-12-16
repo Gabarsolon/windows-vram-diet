@@ -197,3 +197,52 @@ the rest of it during normal use is not isolated. A restart (`tools/Reset-Dwm.ps
 
 Open: a long-run logger of the adapter total next to what is on screen, to find the real
 build-up's triggers in everyday use.
+
+## Can DWM's surfaces be moved to RAM, or shrunk? (2026-12-16, dwmcore.dll/uDWM.dll decompile)
+
+Static analysis with `scripts/segstudy.py` (pyghidra + public PDBs). Three routes, all
+dead-end for "dwm on the dGPU but its VRAM in system RAM":
+
+**1. Relocate via a DWM patch - no.**
+- dwmcore imports no low-level allocation API: no `D3DKMTCreateAllocation`,
+  `CreateCommittedResource`, `CreateHeap`, or `SetResidencyPriority`. The only allocation-ish
+  import is `DCompositionCreateSurfaceHandle` (from `CD3DDevice::CreateCompositionSwapChain`).
+  So DWM never sets an allocation's memory segment; it creates surfaces through D3D11 and the
+  driver places them.
+- `CD3DDevice::CreateTexture(DWM_TEXTURE2D_DESC&, ...)` passes the desc straight to the D3D11
+  device (vtable). The composition render targets are built with `Usage=DEFAULT`,
+  `BindFlags=0x28` (`RENDER_TARGET|SHADER_RESOURCE`), `CPUAccess=0` (seen in
+  `CreateDeviceTextureTarget`, `CreateScratchRenderTargetBitmap`). A DEFAULT render target the
+  GPU writes every frame and scans out must live in local VRAM on a discrete GPU - driver and
+  hardware rule, no desc field changes it.
+- `CD3DVidMemOnlyTexture` just wraps an `ID3D11Texture2D` created the normal way; it is not a
+  switch. The `CSystemMemoryBitmap` family (`HrInit` -> `HrMalloc`) are plain CPU heap buffers
+  for cross-adapter copies and caching - already in RAM, not render targets, not the VRAM
+  users.
+- Forcing the render targets to STAGING/sysmem would stop DWM rendering into them (breaks
+  compositing) or require patching the NVIDIA UMD's placement policy (global, breaks games,
+  per-driver-version). Not done.
+
+**2. Software (WARP) rendering for DWM, like Windows Terminal - no.**
+- No `WARP` / `Basic Render` / software-adapter string in dwmcore, uDWM or dwm.exe; no
+  software-render registry knob under `HKLM\SOFTWARE\Microsoft\Windows\Dwm`.
+- DWM binds its render device to the monitor's scan-out adapter. The only way to make it use
+  WARP is to force the Microsoft Basic Render Driver for the whole display, which composites
+  the entire desktop on the CPU (unusable at 1440p/165) and removes GPU acceleration for games
+  on that display too. Terminal can pick WARP for its own small surface because DWM still
+  composites on the GPU; DWM is the compositor, so it has no cheap path to do the same.
+
+**3. Shrink the caches via a byte-patch - not worthwhile.**
+- No single "max VRAM cache bytes" immediate. DWM's VRAM is the framebuffer (3x 2560x1440
+  FP16, fixed), one device bitmap per live visual (`CD2DBitmapCache`, lifetime-managed per
+  window), and short-lived retained surfaces.
+- The caps that exist govern CPU heap pools: `CObjectCache::Free` keeps a free list up to
+  `*(uint*)this` entries then `HeapFree`s (system RAM, not VRAM); `CObjectCache::Alloc` pops
+  the free list or `HeapAlloc`s.
+- Shrinking the per-visual bitmap cache would make DWM re-render windows every frame: heavy
+  stutter and more GPU time, for little VRAM. Net negative.
+
+**Conclusion:** no software patch moves DWM's VRAM to system RAM or meaningfully shrinks it
+without hurting the desktop or games. Working levers stay: restart DWM before a game
+(`tools/Reset-Dwm.ps1`, ~130 MB real), keep apps on the iGPU, drive the monitor from an
+iGPU-wired port (real relocation, at the Optimus gaming cost), and close Chrome before gaming.
