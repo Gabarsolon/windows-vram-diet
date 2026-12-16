@@ -11,6 +11,7 @@ so games get its VRAM.
 | 3 | [Windows Terminal: software rendering](#3-windows-terminal-software-rendering) | one setting |
 | 4 | [Chrome: smaller GPU memory budget](#4-chrome-smaller-gpu-memory-budget) | one script |
 | 5 | [Chrome GPU Auto: iGPU normally, RTX only while a video plays](#5-chrome-gpu-auto) | extension |
+| 6 | [Keep dwm.exe small](#6-keep-dwmexe-small) | one script + settings |
 | - | [What does not work: DWM on the iGPU](#what-does-not-work-dwm-on-the-integrated-gpu) | research |
 
 Everything here is per user (HKCU, your own shortcuts): no admin rights, no system files touched.
@@ -131,9 +132,67 @@ Uninstall: `install.ps1 -Uninstall`, then remove the extension.
 From a source checkout, `chrome\auto\install.ps1` builds the helper with Visual Studio (C++).
 [`chrome/Switch-ChromeGpu.ps1`](chrome/Switch-ChromeGpu.ps1) `igpu|dgpu|status [-Apply]` switches by hand.
 
+## 6. Keep dwm.exe small
+
+`dwm.exe` (Desktop Window Manager) draws the desktop on the GPU the monitor is wired to, and
+it is usually the biggest VRAM user once the apps above are moved. Measured on the test
+laptop (one 2560x1440 HDR monitor on an RTX 5060 Laptop GPU, driver 621.47):
+
+| Test | dwm on the RTX GPU |
+|---|---|
+| After about an hour of use | 662-819 MB |
+| **Right after a dwm restart** | **333 MB** |
+| All windows minimized | no change |
+| HDR switched off | no change at once |
+| HDR off and on again | **+143 MB** that stays |
+| Windows Terminal on GPU rendering instead of software | +183 MB in dwm, +275 MB in Terminal |
+
+A trace of dwm's allocations (Windows' built-in `wpr -start GPU`) showed what the fresh
+part is: the screen itself (3 full-screen FP16 buffers in HDR, 90 MB), one surface per
+visible window, small buffer pools, and window-sized leftovers of windows that were
+already closed.
+
+### Restart it now and then: `tools/Reset-Dwm.ps1`
+
+dwm keeps memory after every display-mode change (HDR on/off, resolution, plugging monitors)
+and after the driver evicts its surfaces when a game fills VRAM. Only a restart gives it back.
+Several users report the same growth on recent NVIDIA drivers
+([NVIDIA forum](https://forums.developer.nvidia.com/t/rtx-5090-617-14-dwm-exe-leaks-dedicated-vram-on-every-vidmm-eviction-recurring-0x10e-0x2d-dxgmms2-bugcheck/386267));
+there is no fix yet.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\Reset-Dwm.ps1   # asks for admin, prints before -> after
+```
+
+Windows starts dwm again by itself: the screen is black for 1-2 s and every app stays open.
+Run it before starting a game, not while one is running. Signing out and in does the same.
+
+### Settings
+
+- **Windows Terminal: keep software rendering on** (step 3). On GPU rendering both Terminal
+  and dwm grow.
+- **Switch HDR on once and leave it**, rather than toggling it often; restart dwm after
+  toggling.
+- **Wallpaper: an SDR picture or a solid colour.** An HDR wallpaper (`.jxr`) is kept as a
+  full-screen FP16 texture.
+
+Visual effects. Their VRAM effect is small and was not measured one by one, but they all add
+surfaces or caches in dwm:
+
+| Effect | Where | Test laptop |
+|---|---|---|
+| Transparency effects | Settings > Personalization > Colors | off |
+| Animation effects | Settings > Accessibility > Visual effects | off |
+| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | still on |
+| Live taskbar thumbnails | same dialog: **Save taskbar thumbnail previews** off, **Enable Peek** off | still on |
+
+Multiplane overlays (MPO) were also off on the test laptop (`OverlayTestMode=5` under
+`HKLM\SOFTWARE\Microsoft\Windows\Dwm`). That is a flicker workaround, not a VRAM setting;
+leave it as it is.
+
 ## What does not work: DWM on the integrated GPU
 
-`dwm.exe` was the biggest VRAM user on the test laptop (700-800 MB). The research here asked
+`dwm.exe` was the biggest VRAM user on the test laptop (333 MB fresh, 700-800 MB after a while). The research here asked
 whether it could compose on the integrated GPU for a monitor wired to the dedicated card.
 Answer: no. It draws on the adapter the monitor is wired to; a mirror to a virtual iGPU
 display saved nothing; system-memory render targets work only in a process you control;
