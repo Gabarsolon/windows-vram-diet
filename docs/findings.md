@@ -70,3 +70,22 @@ session without any mirror, so single differences below about 100 MB are noise.
 
 Not tested: a restart of `dwm.exe` with the virtual monitor already primary, and
 whether the mirror window got independent flip.
+
+## Feasibility of a patch that keeps dwm on the RTX 5060 but puts surfaces in RAM
+
+D3D11, which `dwmcore.dll` composes with, has no way to ask for a render target in
+system memory. D3D12 does (custom heap, `D3D12_MEMORY_POOL_L0`), so the only
+user-mode route would be to create the surfaces in D3D12 and open them in D3D11.
+`probe/matrix.cpp` tries this in its own process (2560x1440 FP16):
+
+| Placement | Shared | D3D12 create | D3D11 open |
+| --- | --- | --- | --- |
+| VRAM | yes | ok | ok |
+| system memory | no | ok | - |
+| system memory | yes | ok | `0x80070057` |
+
+Same result with and without `ALLOW_SIMULTANEOUS_ACCESS`.
+
+**No-go.** D3D11 on this driver refuses system-memory render targets, so there is
+nothing a patch inside `dwm.exe` could redirect them to. `dwm.exe` was not patched.
+`probe/probe.cpp` is the longer version of the test; it stops at the same call.
