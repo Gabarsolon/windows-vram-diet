@@ -86,6 +86,52 @@ user-mode route would be to create the surfaces in D3D12 and open them in D3D11.
 
 Same result with and without `ALLOW_SIMULTANEOUS_ACCESS`.
 
-**No-go.** D3D11 on this driver refuses system-memory render targets, so there is
-nothing a patch inside `dwm.exe` could redirect them to. `dwm.exe` was not patched.
-`probe/probe.cpp` is the longer version of the test; it stops at the same call.
+~~No-go~~ **Corrected by the audit below:** plain D3D11 refuses them, but D3D11On12
+accepts them. `probe/probe.cpp` is the longer version of the plain test.
+
+## Audit (2026-12-16, `probe/audit.cpp`)
+
+### Render targets in system memory, 16 x 2560x1440 FP16, RTX 5060 Laptop
+
+| Route | Where the memory went | One full-screen copy | Pixels |
+| --- | --- | --- | --- |
+| Plain D3D11 | +480 MB VRAM | 0.08 ms | correct |
+| D3D12 shared, VRAM, opened in D3D11 | VRAM | 0.07 ms | correct |
+| D3D12 shared, system memory, opened in D3D11 | D3D11 open `0x80070057` | - | - |
+| D3D12 cross-adapter row-major | create `0x80070057` (`CrossAdapterRowMajorTextureSupported=0`) | - | - |
+| **D3D11On12, system-memory D3D12 targets wrapped** | **+483 MB RAM, +1 MB VRAM** | **1.33 ms** | correct |
+
+So D3D11 code *can* draw into system memory on this GPU, through D3D11On12,
+at about 17x the cost of VRAM.
+
+A `dwm.exe` patch on that route would have to create DWM's device with
+`D3D11On12CreateDevice` and its textures as wrapped D3D12 resources. Unknowns,
+each a likely blocker: DWM's private DXGI interfaces (`IDXGISwapChainDWM1`,
+`IDXGIOutputDWM`) on a D3D11On12 device; surfaces opened from other processes;
+video processing and overlays. Swap chains and scan-out buffers stay in VRAM, so
+the most it could free is DWM's own textures (under ~400 MB). Composition at
+180 Hz leaves 5.5 ms a frame, and several 1.33 ms passes would eat most of it.
+
+### Does Windows push dwm out of VRAM under pressure?
+
+A background process allocated 7,680 MB of render targets and kept using them.
+
+| | dwm VRAM | Card total |
+| --- | --- | --- |
+| Before | 398 MB | 916 MB |
+| Pressure, 5 s | 324 MB | 7,340 MB |
+| Pressure, 17 s | 381 MB | 7,349 MB |
+| After | 367 MB | 944 MB |
+
+The test process's budget was 7,131 MB, and Windows demoted the test process,
+not dwm. So dwm stays resident and does reduce what other programs get. Not
+tested: a foreground fullscreen game, which gets higher priority than this test.
+
+### Corrections to earlier claims
+
+- "D3D11 can't use system-memory render targets": wrong, D3D11On12 can.
+- "Windows pushes idle dwm memory to RAM when a game needs it": not supported;
+  dwm lost at most ~75 MB under pressure.
+- Chrome set to the iGPU still opened a context on the RTX 5060 (seen in
+  `nvidia-smi`); the user has since moved Chrome back to the RTX 5060 for VSR.
+- Adapter LUIDs change across reboots; `mirror/measure.ps1` reads them fresh.

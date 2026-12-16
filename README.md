@@ -3,7 +3,7 @@
 Research: can Windows' Desktop Window Manager compose on the integrated GPU for a
 monitor that is wired to the discrete GPU, to save VRAM?
 
-**Status: no-go. Nothing here touches `dwm.exe`; `mirror/` is a throwaway test tool.**
+**Status: research. Nothing here touches `dwm.exe`; `mirror/` and `probe/` are test tools.**
 Results are in [docs/findings.md](docs/findings.md).
 
 ## Running the study
