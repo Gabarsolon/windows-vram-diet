@@ -3,8 +3,8 @@
 // Chrome's GPU process; Chrome starts a new one on the chosen GPU (about a 1 s black flash).
 const HOST = "com.gabarsolon.chrome_gpu_auto";
 const STALE_MS = 12000;          // a frame's report counts this long (heartbeat is 5 s)
-const IDLE_MS = 15000;           // back to the iGPU this long after the last video is gone
-const PAUSED_MS = 120000;        // ... or this long while a video is only paused
+const IDLE_MS = 10000;           // back to the iGPU this long after no video is visible
+const PAUSED_MS = 30000;         // ... or this long while the visible video is only paused
 const MAX_SWITCHES = 6;          // at most this many switches ...
 const WINDOW_MS = 10 * 60000;    // ... in this window (guards against a switch loop)
 
@@ -68,7 +68,8 @@ async function run(mutate) {
   clearTimeout(timer);
   if (st.enabled && !playing && st.pref !== 1) {
     const left = st.idleSince + wait - now;
-    if (left > 0 && left < 25000) timer = setTimeout(() => evaluate(), left + 300);
+    // paused pages keep sending heartbeats, so the worker stays alive for the 30 s wait too
+    if (left > 0 && left < 60000) timer = setTimeout(() => evaluate(), left + 300);
   }
 }
 let timer = 0;
