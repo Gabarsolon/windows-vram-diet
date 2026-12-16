@@ -176,15 +176,16 @@ Run it before starting a game, not while one is running. Signing out and in does
 - **Wallpaper: an SDR picture or a solid colour.** An HDR wallpaper (`.jxr`) is kept as a
   full-screen FP16 texture.
 
-Visual effects. Their VRAM effect is small and was not measured one by one, but they all add
-surfaces or caches in dwm:
+Visual effects barely matter for VRAM. On the test laptop, switching the "still on" row
+below off took a fresh dwm from 320 MB to 313 MB, which is close to measurement noise. Turn
+them off if you like the snappier feel; do not expect VRAM from them:
 
 | Effect | Where | Test laptop |
 |---|---|---|
 | Transparency effects | Settings > Personalization > Colors | off |
 | Animation effects | Settings > Accessibility > Visual effects | off |
-| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | still on |
-| Live taskbar thumbnails | same dialog: **Save taskbar thumbnail previews** off, **Enable Peek** off | still on |
+| Peek, window shadows, taskbar animations, smooth scrolling, icon label shadows, window contents while dragging | `SystemPropertiesPerformance.exe` > **Adjust for best performance**, then tick only **Smooth edges of screen fonts** back on | was on; off now: -7 MB |
+| Saved taskbar thumbnail previews | same dialog | off |
 
 Multiplane overlays (MPO) were also off on the test laptop (`OverlayTestMode=5` under
 `HKLM\SOFTWARE\Microsoft\Windows\Dwm`). That is a flicker workaround, not a VRAM setting;
