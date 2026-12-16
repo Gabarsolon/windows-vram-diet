@@ -135,3 +135,28 @@ tested: a foreground fullscreen game, which gets higher priority than this test.
 - Chrome set to the iGPU still opened a context on the RTX 5060 (seen in
   `nvidia-smi`); the user has since moved Chrome back to the RTX 5060 for VSR.
 - Adapter LUIDs change across reboots; `mirror/measure.ps1` reads them fresh.
+
+## Injection prototype blocked by dwm.exe's signature mitigation (2026-12-16)
+
+Built `inject/hook.cpp` (IAT-hooks `dwmcore.dll`'s `D3D11CreateDevice`, swaps in a
+D3D11On12 device, redirects render-target textures to a D3D12 L0 heap) and
+`inject/inject.cpp` (SeDebugPrivilege + `CreateRemoteThread`/`LoadLibraryA`).
+
+Injecting into `dwm.exe` (pid in session 1, openable with full access, **not** a
+protected process): `LoadLibraryA` returned `NULL`, `DllMain` never ran, no log.
+
+Cause: `dwm.exe` runs with the **MicrosoftSignedOnly** image-load mitigation
+(`ProcessSignaturePolicy`). All 102 modules loaded in it are Microsoft-signed; an
+unsigned DLL is refused by the loader. A user Authenticode certificate does not
+satisfy this policy (only Microsoft/WHQL/Store signatures do), so the DLL cannot
+be signed to get in. This is why `dwm_eotf_rs` edits `dwmcore.dll` bytes with
+`WriteProcessMemory` from outside and never injects code.
+
+**Verdict: no-go, and not pursued further.** The D3D11On12 device swap needs new
+code executing inside `dwm.exe`; external byte-patching cannot add it. The only
+remaining route is raw-shellcode injection to defeat the signature mitigation on a
+core OS process, which is an operating-system-protection bypass and was not built.
+
+The audit's positive result still holds for any process the user controls: a
+custom compositor or a game's own renderer can place D3D11 render targets in
+system memory via D3D11On12 (about 17x the copy cost of VRAM).
