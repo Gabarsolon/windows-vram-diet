@@ -23,17 +23,20 @@ sorted, with bars. It reads the same counters Task Manager uses.
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Show-Vram.ps1            # one snapshot
 powershell -ExecutionPolicy Bypass -File tools\Show-Vram.ps1 -Watch     # refresh every 2 s
-# options: -Gpu NVIDIA  -Top 15  -Interval 1  -MinMB 5  -Shared
+# options: -Gpu NVIDIA  -Top 15  -Interval 1  -MinMB 5  -Shared  -Ascii
 ```
 
 ```
-NVIDIA GeForce RTX 5060 Laptop GPU   810 MB of 7.71 GB used (10%)
-  █████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+NVIDIA GeForce RTX 5060 Laptop GPU   636 MB of 7.71 GB used (8%)
+  ####..............................................
   Process                          PID  Dedicated                               Shared
-  dwm                            34212     702 MB  ██░░░░░░░░░░░░░░░░░░░░░░      58 MB
-  chrome                         38492     148 MB  ░░░░░░░░░░░░░░░░░░░░░░░░       2 MB
-  msedgewebview2                  5508      29 MB  ░░░░░░░░░░░░░░░░░░░░░░░░       0 MB
+  dwm                            34212     627 MB  ##......................      57 MB
+  chrome                         31248      65 MB  ........................      55 MB
+  msedgewebview2                  5508      38 MB  ........................       2 MB
 ```
+
+In a terminal the bars are coloured block characters; `-Ascii` draws them with `#` and `.`
+(as above) for fonts that lack those characters.
 
 *Dedicated* is memory on the card. *Shared* is system RAM the GPU maps; it does not take VRAM.
 

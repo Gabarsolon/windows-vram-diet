@@ -16,7 +16,8 @@ param(
     [int]$Top = 25,
     [string]$Gpu = '',          # only GPUs whose name contains this text
     [double]$MinMB = 1,         # hide processes below this much dedicated memory
-    [switch]$Shared             # also list processes that only use shared memory
+    [switch]$Shared,            # also list processes that only use shared memory
+    [switch]$Ascii              # bars with # and . instead of block characters
 )
 
 if (-not ('VramTop.Dxgi' -as [type])) {
@@ -81,7 +82,8 @@ function Bar([double]$part, [double]$whole, [int]$width = 24) {
     if ($whole -le 0) { return ' ' * $width }
     $n = [math]::Min($width, [math]::Round($width * $part / $whole))
     $col = if ($part / $whole -ge 0.25) { '91' } elseif ($part / $whole -ge 0.10) { '93' } else { '92' }
-    (C $col ([string][char]0x2588 * $n)) + (C '90' ([string][char]0x2591 * ($width - $n)))
+    $full, $empty = if ($Ascii) { '#', '.' } else { [string][char]0x2588, [string][char]0x2591 }
+    (C $col ($full * $n)) + (C '90' ($empty * ($width - $n)))
 }
 
 $adapters = @{}
