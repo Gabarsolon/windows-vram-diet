@@ -112,8 +112,9 @@ and moves it to the RTX GPU only while a video plays:
   fully covered): back to the integrated GPU after 10 s. Only paused: after 30 s.
   Picture-in-picture counts as visible. Back to a tab with the video playing: RTX at once.
 - Each move is about a 1 s black flash and a short video stutter. Tabs stay open.
-- Toolbar badge: `RTX` = on the RTX GPU, empty = integrated GPU, `off` = paused. Click the icon
-  to pause or resume. At most 6 moves in 10 minutes.
+- Toolbar badge: `RTX` = on the RTX GPU, empty = integrated GPU, `off` = auto mode off. Click the
+  icon for the menu: an auto-switch toggle and manual `RTX GPU` / `Integrated GPU` buttons (a
+  manual switch turns auto mode off). Auto mode makes at most 6 moves in 10 minutes.
 
 How: the extension reports videos to a small native helper
 ([`host.cpp`](chrome/auto/host/host.cpp)). The helper sets Windows' GPU preference for

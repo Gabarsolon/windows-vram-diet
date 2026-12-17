@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chrome GPU Auto",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Chrome on the RTX GPU while a video plays (RTX VSR / RTX Video HDR), on the integrated GPU otherwise.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvckfXaP9E8OAfvYHfeHWnLM9YSAl2J4VNoblPVUvo9fOr2uwLJplCnOSaeSlHBSLctoxa/S4NXzsUyr7AO70Sru4I5CzqzZ5zidT2/Tysek3Y/vYSHyG7fn8G4EbXcdfxfkWeo7zNvXbFtX6AYaFyl21U1FoEyyEIgbT1azKVMkEEOKoN1ZhNVQDyVEO+P9ut5B1PrcDPSdQgUfWDdKBwuR9LvYOOJ5nAJjaz9tqUrHBdT3RGhmkvGnoOR2mLCkK6zmdBfvjOv0U1GgCVxQ4xlPq/27jFvzjVUQGeAglpdAdBQk+tf7EyO2hyRvKzl15luNUnq/eV1CQkQnYSovrjQIDAQAB",
   "permissions": [
@@ -14,7 +14,8 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Chrome GPU Auto"
+    "default_title": "Chrome GPU Auto",
+    "default_popup": "popup.html"
   },
   "content_scripts": [
     {

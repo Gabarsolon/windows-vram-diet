@@ -29,8 +29,8 @@ async function badge(st) {
   const text = !st.enabled ? "off" : st.pref === 2 ? "RTX" : st.pref === 1 ? "" : "?";
   await chrome.action.setBadgeText({ text });
   await chrome.action.setBadgeBackgroundColor({ color: st.enabled ? "#2e7d32" : "#757575" });
-  await chrome.action.setTitle({ title: `Chrome GPU Auto: ${!st.enabled ? "paused (click to resume)" :
-    st.pref === 2 ? "on the RTX GPU (video playing)" : st.pref === 1 ? "on the integrated GPU" : "unknown"} - click to ${st.enabled ? "pause" : "resume"}` });
+  await chrome.action.setTitle({ title: `Chrome GPU Auto: ${!st.enabled ? "auto mode off" :
+    st.pref === 2 ? "on the RTX GPU (video playing)" : st.pref === 1 ? "on the integrated GPU" : "unknown"} - click for the menu` });
 }
 
 let chain = Promise.resolve();   // one evaluation at a time
@@ -85,10 +85,27 @@ chrome.runtime.onMessage.addListener((m, sender) => {
 chrome.tabs.onRemoved.addListener((tabId) =>
   evaluate((st) => { for (const k of Object.keys(st.frames)) if (k.startsWith(`${tabId}:`)) delete st.frames[k]; }));
 
-chrome.action.onClicked.addListener(async () => {
-  const { enabled } = await chrome.storage.local.get("enabled");
-  await chrome.storage.local.set({ enabled: enabled === false });
-  evaluate();
+// Popup: toggle auto mode, or switch by hand. A manual switch turns auto mode off, else the
+// next evaluation would undo it.
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type !== "popup") return;
+  (async () => {
+    if (m.action === "toggle") {
+      const { enabled } = await chrome.storage.local.get("enabled");
+      await chrome.storage.local.set({ enabled: enabled === false });
+      await evaluate();
+    } else if (m.action === "dgpu" || m.action === "igpu") {
+      await chrome.storage.local.set({ enabled: false });
+      await (chain = chain.then(async () => {
+        const r = await ask(m.action);
+        if (r && r.ok) await chrome.storage.session.set({ pref: r.pref });
+      }).catch((e) => console.error(e)));
+      await evaluate();
+    } else await evaluate();
+    const st = await load();
+    reply({ enabled: st.enabled, pref: st.pref });
+  })();
+  return true;   // async reply
 });
 
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "tick") evaluate(); });
