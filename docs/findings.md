@@ -246,3 +246,27 @@ dead-end for "dwm on the dGPU but its VRAM in system RAM":
 without hurting the desktop or games. Working levers stay: restart DWM before a game
 (`tools/Reset-Dwm.ps1`, ~130 MB real), keep apps on the iGPU, drive the monitor from an
 iGPU-wired port (real relocation, at the Optimus gaming cost), and close Chrome before gaming.
+
+## DWM config-knob dig: no setting moves the main composition to RAM (2026-12-17)
+
+Hunted every registry value and feature flag DWM reads (`scripts/strrefs.py`,
+`scripts/symxref.py` over dwmcore.dll/uDWM.dll/dwm.exe, public PDBs). Knobs found and what
+they actually do:
+
+| Registry value (key) | Field / effect | Moves main VRAM? |
+|---|---|---|
+| `ForceUDwmSoftwareDevice` (HKLM\SOFTWARE\Microsoft\Windows\Dwm, DWORD) | `uDWM!CGraphicsDeviceManager` builds its driver-type list `[WARP(5), HARDWARE(1)]`; nonzero drops HARDWARE so `InitializeGraphicsDeviceType` creates a `D3D_DRIVER_TYPE_WARP` device. Forces **uDWM's** device to software (CPU, system memory). | No - tested: nvidia-smi 549 -> 500 -> 512 MiB (noise). It is uDWM's device only; the main compositor is `dwmcore`, which stays on the hardware GPU. |
+| `DisableLockingMemory` (DWORD) | `dwm.exe!CSettingsManager::RefreshPreferencesAndPolicies` sets preference bit 0x40, grouped with `UseDPIScaling`/`DisallowAnimations`. VirtualLock-style anti-paging of session memory. | No - not a VRAM control. |
+| `SystemMemoryLockingThreshold` | string present in dwm.exe, **0 references**. | No - unused. |
+| `ForceNonPrimaryDisplayAdapter` (HKLM\...\Dwm\Scene, gated by `DWMSceneSwitches`) | sets `CCommonRegistryData::m_fSceneForceNonPrimaryDisplayAdapter`; consumed only by `CSceneResourceManager::EnsureSceneCompositor`, which then enumerates DXGI adapters and skips the primary LUID - **for the Scene compositor only** (thumbnails / Alt+Tab / Task View previews), not the desktop composition. | No - secondary context only. |
+
+`InitializeDWMKeysFromRegistry` reads the full dwmcore knob set (OverlayTestMode,
+DisableIndependentFlip, DisableAdvancedDirectFlip, ForceEffectMode,
+ForceNonPrimaryDisplayAdapter, ParallelModePolicy, ResampleModeOverride,
+SDRBoostPercentOverride, ...): none place composition surfaces in system memory.
+
+**Conclusion (final):** the main desktop compositor (`dwmcore!CComposition` /
+`CGlobalSurfaceManager`) has no setting that redirects its device or surfaces to system RAM.
+It creates `DEFAULT` render targets (`Usage=DEFAULT`, `BindFlags=0x28`); the driver places
+them in VRAM and the display engine scans them out from VRAM. Software settings cannot move
+that. The only real relocation is driving the monitor from an iGPU-wired port.
