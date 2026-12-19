@@ -10,7 +10,7 @@ so games get its VRAM.
 | 2 | [Move desktop apps to the integrated GPU](#2-move-desktop-apps-to-the-integrated-gpu) | Windows setting |
 | 3 | [Windows Terminal: software rendering](#3-windows-terminal-software-rendering) | one setting |
 | 4 | [Chrome: smaller GPU memory budget](#4-chrome-smaller-gpu-memory-budget) | one script |
-| 5 | [Chrome GPU Auto: iGPU normally, RTX only while a video plays](#5-chrome-gpu-auto) | extension |
+| 5 | [Chrome GPU Auto: dedicated GPU only while a video plays or VRAM is free](#5-chrome-gpu-auto) | extension |
 | 6 | [Keep dwm.exe small](#6-keep-dwmexe-small) | one script + settings |
 | - | [What does not work: DWM on the iGPU](#what-does-not-work-dwm-on-the-integrated-gpu) | research |
 
@@ -102,19 +102,27 @@ only bites on heavy tabs.
 
 ## 5. Chrome GPU Auto
 
-RTX Video Super Resolution and RTX Video HDR only work while Chrome runs on the NVIDIA GPU,
-and Chrome runs on one GPU at a time. Chrome GPU Auto keeps Chrome on the integrated GPU
-and moves it to the RTX GPU only while a video plays:
+Chrome runs on one GPU at a time. Chrome GPU Auto moves it between the dedicated and the
+integrated GPU by two rules. Each has its own checkbox in the toolbar menu and works alone:
 
-- A real video starts (has sound, at least 360p, drawn at least 320 px wide; muted previews
-  do not count): Chrome moves to the RTX GPU at once.
-- No video visible any more (closed, page left, another tab in front, window minimized or
-  fully covered): back to the integrated GPU after 10 s. Only paused: after 30 s.
-  Picture-in-picture counts as visible. Back to a tab with the video playing: RTX at once.
-- Each move is about a 1 s black flash and a short video stutter. Tabs stay open.
-- Toolbar badge: `RTX` = on the RTX GPU, empty = integrated GPU, `off` = auto mode off. Click the
-  icon for the menu: an auto-switch toggle and manual `RTX GPU` / `Integrated GPU` buttons (a
-  manual switch turns auto mode off). Auto mode makes at most 6 moves in 10 minutes.
+- **Dedicated GPU only while a video plays** (on by default). Useful for video features of the
+  dedicated card, such as upscaling and HDR.
+  - A real video starts (has sound, at least 360p, drawn at least 320 px wide; muted previews
+    do not count): Chrome moves to the dedicated GPU at once.
+  - No video visible any more (closed, page left, another tab in front, window minimized or
+    fully covered): back to the integrated GPU after 10 s. Only paused: after 30 s.
+    Picture-in-picture counts as visible.
+- **Integrated GPU while VRAM is almost full** (off by default), with a slider for the limit
+  (50-98%, default 90%). Chrome is on the dedicated GPU until all programs together fill its
+  VRAM past the limit, for example while a game runs. It moves back once use drops 15 points
+  below the limit. VRAM is checked every 15 to 30 s.
+- Both on: the dedicated GPU only while a video plays and VRAM is not almost full. Both off: no
+  automatic moves.
+
+Each move is about a 1 s black flash and a short video stutter. Tabs stay open. There are at
+most 6 automatic moves in 10 minutes. The `Dedicated GPU` / `Integrated GPU` buttons in the menu
+switch by hand and untick both boxes. Toolbar badge: `dGPU` = on the dedicated GPU, empty =
+integrated GPU, `off` = both rules off.
 
 How: the extension reports videos to a small native helper
 ([`host.cpp`](chrome/auto/host/host.cpp)). The helper sets Windows' GPU preference for

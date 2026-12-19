@@ -37,7 +37,7 @@ if ($Rebuild -or -not $exe) {
     $env:PATH += ";$(Split-Path $vswhere)"
     Push-Location $out
     try {
-        cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cl /nologo /W3 /O2 /MT /EHsc /std:c++17 `"$root\host\host.cpp`" /Fe:chrome-gpu-auto-host.exe /link advapi32.lib >nul"
+        cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cl /nologo /W3 /O2 /MT /EHsc /std:c++17 `"$root\host\host.cpp`" /Fe:chrome-gpu-auto-host.exe /link advapi32.lib dxgi.lib pdh.lib >nul"
         if ($LASTEXITCODE) { throw 'host build failed' }
     } finally { Pop-Location }
     $exe = Join-Path $out 'chrome-gpu-auto-host.exe'

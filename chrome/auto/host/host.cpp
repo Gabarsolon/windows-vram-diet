@@ -1,12 +1,16 @@
 // Native messaging host for the "Chrome GPU Auto" extension.
 // Request:  {"cmd":"dgpu"} | {"cmd":"igpu"} | {"cmd":"status"}
 // Reply:    {"ok":true,"pref":1|2|0,"changed":true|false,"killed":<pid>,"msg":"..."}
+// Request:  {"cmd":"vram"}
+// Reply:    {"ok":true,"vramUsed":<MB>,"vramTotal":<MB>} for the GPU with the most VRAM, all programs together
 // dgpu/igpu set the Windows per-app GPU preference for the calling chrome.exe and, when it
 // changed, end only Chrome's GPU process: Chrome starts a new one on the chosen GPU.
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
 #include <winternl.h>
+#include <dxgi.h>
+#include <pdh.h>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -80,6 +84,32 @@ static bool writePref(const std::wstring& exe, int pref) {
     RegCloseKey(k); return r == ERROR_SUCCESS;
 }
 
+// Total VRAM and how much of it all programs use now, on the GPU with the most of its own memory.
+// The "GPU Adapter Memory" counter is what Task Manager shows; DXGI only reports this process's share.
+static bool readVram(unsigned long long& usedMb, unsigned long long& totalMb) {
+    IDXGIFactory1* f = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return false;
+    DXGI_ADAPTER_DESC1 best{};
+    IDXGIAdapter1* a = nullptr;
+    for (UINT i = 0; f->EnumAdapters1(i, &a) == S_OK; i++) {
+        DXGI_ADAPTER_DESC1 d;
+        if (SUCCEEDED(a->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.DedicatedVideoMemory > best.DedicatedVideoMemory) best = d;
+        a->Release();
+    }
+    f->Release();
+    if (!best.DedicatedVideoMemory) return false;
+
+    wchar_t path[160];
+    swprintf(path, 160, L"\\GPU Adapter Memory(luid_0x%08X_0x%08X_phys_0)\\Dedicated Usage", (unsigned)best.AdapterLuid.HighPart, (unsigned)best.AdapterLuid.LowPart);
+    PDH_HQUERY q; PDH_HCOUNTER c; PDH_FMT_COUNTERVALUE v{};
+    if (PdhOpenQueryW(nullptr, 0, &q) != ERROR_SUCCESS) return false;
+    bool ok = PdhAddEnglishCounterW(q, path, 0, &c) == ERROR_SUCCESS && PdhCollectQueryData(q) == ERROR_SUCCESS
+           && PdhGetFormattedCounterValue(c, PDH_FMT_LARGE, nullptr, &v) == ERROR_SUCCESS;
+    PdhCloseQuery(q);
+    usedMb = (unsigned long long)v.largeValue >> 20; totalMb = best.DedicatedVideoMemory >> 20;
+    return ok;
+}
+
 static std::string readMessage() {
     uint32_t len = 0;
     if (fread(&len, 4, 1, stdin) != 1 || len > 1024 * 1024) return "";
@@ -100,6 +130,15 @@ int main() {
     std::string msg = readMessage();
     std::string cmd = msg.find("\"dgpu\"") != std::string::npos ? "dgpu"
                     : msg.find("\"igpu\"") != std::string::npos ? "igpu" : "status";
+
+    if (msg.find("\"vram\"") != std::string::npos) {
+        unsigned long long used = 0, total = 0;
+        if (!readVram(used, total)) { logf("vram: cannot read"); sendMessage("{\"ok\":false,\"msg\":\"cannot read VRAM\"}"); return 1; }
+        char out[128];   // read every few seconds while it matters, so success is not logged
+        snprintf(out, sizeof out, "{\"ok\":true,\"vramUsed\":%llu,\"vramTotal\":%llu}", used, total);
+        sendMessage(out);
+        return 0;
+    }
 
     auto ps = snapshot();
     DWORD browser = findBrowser(ps);
